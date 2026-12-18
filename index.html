@@ -2,6 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>扶養親族確認調査書 印刷システム</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='6' fill='%231f4e79'/%3E%3Ctext x='32' y='45' font-size='40' text-anchor='middle' fill='%23fff' font-family='Yu Gothic UI, Meiryo, sans-serif'%3E%E6%89%B6%3C/text%3E%3C/svg%3E">
 <link rel="stylesheet" href="assets/ui.css">
@@ -21,11 +22,17 @@
     </div>
   </header>
 
-  <section class="card">
-    <h2><span class="step">1</span>条件とデータの読み込み</h2>
+  <nav id="flow" aria-label="印刷までの手順">
+    <button data-target="secLoad" aria-current="step">1　年度・ファイル</button>
+    <button data-target="secResult" disabled>2　結果の確認</button>
+    <button data-target="secList" disabled>3　印刷対象</button>
+    <button data-target="secPrint" disabled>4　印刷</button>
+  </nav>
+  <section class="card" id="secLoad">
+    <h2><span class="step">1</span>対象年度を確認し、Excel ファイルを2つ選びます</h2>
 
     <details class="howto">
-      <summary>データの準備のしかた — くわしい手順（はじめての方はこちら）</summary>
+      <summary>初めての方へ　人事・給与システムから Excel を準備する手順</summary>
       <div class="howtoBody">
         <div class="howtoCol">
           <h3><span class="dot dot1"></span>名簿データ（人事システム）</h3>
@@ -53,32 +60,39 @@
         <select id="fy"></select>
         <span class="hint" id="fyHint"></span>
       </label>
-      <label>名簿データ（.xlsx）
+      <label>名簿データ <small id="rosterMark">未選択</small>
         <input type="file" id="fRoster" accept=".xlsx,.xls">
         <span class="src"><span class="dot dot1"></span><b>人事システム</b>で
           「在職」「写真無」「詳細」を検索 → <kbd>Ctrl</kbd>+<kbd>A</kbd> → Excelに貼り付け</span>
       </label>
-      <label>扶養データ（.xlsx）
+      <label>扶養データ <small id="depsMark">未選択</small>
         <input type="file" id="fDeps" accept=".xlsx,.xls">
         <span class="src"><span class="dot dot2"></span><b>給与システム</b>で
-          対象年度の6月 →「入力」→「ダウンロード」→「扶養データ」</span>
+          <span id="june">対象年度の6月</span> →「入力」→「ダウンロード」→「扶養データ」</span>
       </label>
     </div>
     <div class="row">
+      <div id="loadStatus" role="status"></div>
       <button id="btnRun" class="primary" disabled>読み込んで抽出する</button>
       <span class="staleNote hidden" id="staleNote">条件が変わったため、結果を消しました。もう一度「読み込んで抽出する」を押してください。</span>
-      <span class="hint">🔒 ファイルはこのPCの中だけで処理されます。外部には一切送信しません。</span>
+      <span class="hint">ファイルはこの端末内で処理します。外部への送信はありません。</span>
     </div>
   </section>
 
   <section class="card hidden" id="secResult">
-    <h2><span class="step">2</span>抽出結果</h2>
+    <h2><span class="step">2</span>抽出結果を確認します</h2>
+    <div class="summary" id="outcome" role="status"></div>
     <div id="stats" class="stats"></div>
     <div id="msgs"></div>
+    <div class="row">
+      <button id="toList" class="primary">印刷する職員を選ぶ →</button>
+      <button id="toLoad" class="ghost">年度・ファイルを見直す</button>
+    </div>
   </section>
 
   <section class="card hidden" id="secList">
-    <h2><span class="step">3</span>印刷対象</h2>
+    <h2><span class="step">3</span>印刷する職員を選びます</h2>
+    <p>最初は全員にチェックが入っています。所属で絞り込んでも、他の所属のチェックは残ります。</p>
     <div class="row">
       <label class="inline">所属
         <select id="filterShozoku"><option value="">すべて</option></select>
@@ -91,16 +105,15 @@
       </label>
       <button id="btnAll" class="ghost">表示中をすべて選択</button>
       <button id="btnNone" class="ghost">表示中の選択を解除</button>
-      <span class="hint" id="selCount"></span>
     </div>
-    <div class="row">
-      <button id="btnCsv" class="ghost">⬇ 一覧をCSV出力</button>
-      <span class="hint">下の表に表示されている対象扶養親族（所属の絞り込みを反映）をCSVで書き出します。印刷のチェックとは関係ありません。</span>
+    <div class="scope">
+      <div role="status"><strong id="selCount"></strong><div id="scopeText"></div></div>
+      <button id="onlyHere" class="ghost hidden">この所属だけを選択</button>
     </div>
     <div class="tableWrap">
       <table id="list">
         <thead><tr>
-          <th class="w1"><input type="checkbox" id="chkAll"></th>
+          <th class="w1"><input type="checkbox" id="chkAll" aria-label="表示中の全員を選択・解除"></th>
           <th>所属</th><th>職員番号</th><th>職員氏名</th>
           <th>対象扶養親族</th><th class="w1">人数</th>
         </tr></thead>
@@ -109,13 +122,16 @@
     </div>
     <div class="row">
       <button id="btnPreview" class="primary">印刷プレビューを作る</button>
+      <button id="btnCsv" class="ghost">表示中の一覧をCSV出力</button>
+      <span class="hint">CSVには表示中の全員を出力します。チェックの有無は問いません。</span>
     </div>
   </section>
 
   <section class="card hidden" id="secPrint">
-    <h2><span class="step">4</span>印刷</h2>
+    <h2><span class="step">4</span>プレビューの枚数と内容を確認します</h2>
+    <div class="summary" id="printScope"></div>
     <div class="row">
-      <button id="btnPrint" class="primary">🖨 印刷する</button>
+      <button id="btnPrint" class="primary">印刷する</button>
       <button id="btnBack" class="ghost">対象選択に戻る</button>
       <span class="hint" id="printCount"></span>
     </div>

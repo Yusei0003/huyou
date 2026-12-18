@@ -267,3 +267,59 @@ button.ghost:hover { background: var(--panel2); border-color: #a9b3c0; }
   .card { padding: 18px 16px; }
   #ui { padding: 24px 12px 56px; }
 }
+/* 画面内の案内。印刷用の様式には適用しない */
+@media screen {
+  #ui {max-width:1060px;padding-top:26px;--muted:#526276}
+  #ui header {margin-bottom:18px}
+  #flow {display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin-bottom:14px}
+  #flow button {font-size:14px;letter-spacing:0;padding:11px 5px;background:#fffdf8;color:var(--accent);border:1px solid var(--accent-line);border-radius:5px}
+  #flow button[aria-current] {background:var(--accent);color:white;border-color:var(--accent)}
+  #flow button:disabled {background:#ebe9e2;color:#5d6572;border-color:var(--line);opacity:1;cursor:default}
+  #ui .card {border-radius:8px;scroll-margin-top:14px}
+  #ui .card h2 {font-size:17px;letter-spacing:0}
+  #ui .grid {grid-template-columns: .85fr 1.1fr 1.1fr}
+  #ui .grid label {min-width:0;font-size:15px}
+  #ui .grid small {font-size:12px;padding:3px 8px;border-radius:4px;background:#efede6;color:var(--muted);margin-left:6px}
+  #ui .grid small.picked {background:var(--ok-soft);color:#116144}
+  #ui .grid select,#ui .grid input {height:49px;max-width:100%;font-size:14px;padding:6px}
+  #ui .src, #ui .hint, #ui .stat span {font-size:13px}
+  #ui .row {gap:10px}
+  #loadStatus {width:100%;font-weight:600;color:var(--accent-dark);margin-top:5px}
+  #ui .summary, #ui .scope {background:var(--accent-soft);color:var(--accent-dark);padding:14px 16px;margin-bottom:16px;border-radius:5px}
+  #ui .scope {margin:16px 0 0;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+  #selCount {font-size:16px}
+  #ui .scope.caution {color:#724300;background:#fff1d7;border:1px solid #e9c478}
+  #ui .stats {display:grid;grid-template-columns:repeat(6,1fr);gap:8px}
+  #ui .stat {padding:12px}
+  #ui .tableWrap {max-height:53vh}
+  #ui #list th {position:sticky;top:0;z-index:1;background:var(--panel2)}
+  #ui #list input {width:19px;height:19px;cursor:pointer;accent-color:var(--accent)}
+  #ui :focus-visible {outline:3px solid #3079be;outline-offset:3px}
+  #ui h2:focus {outline:none}
+  #ui .footNote {color:var(--muted)}
+  #ui button:not(:disabled):hover {box-shadow:0 0 0 2px var(--accent-line)}
+  @media(max-width:850px) {
+    #ui .grid {grid-template-columns:1fr 1fr}
+    #ui .grid label:first-child {grid-column:1 / -1}
+    #ui .stats {grid-template-columns:repeat(3,1fr)}
+    #flow {grid-template-columns:1fr 1fr}
+    #ui .brand {flex-wrap:wrap}
+    #ui .brand h1 {font-size:17px}
+    #ui .brandMark {display:none}
+    #ui .grid select, #ui .grid input {width:100%}
+  }
+  @media(max-width:560px) {
+    #ui .grid, #ui .howtoBody {grid-template-columns:minmax(0,1fr)}
+    #ui .stats {grid-template-columns:1fr 1fr}
+    #ui .row label, #ui .row select {max-width:100%;min-width:0}
+    #ui .card {overflow-wrap:anywhere}
+    #ui #list {min-width:650px}
+    #ui .verBadge {margin-left:0}
+  }
+}
+
+@media screen {
+  body {min-height:100vh;background-repeat:no-repeat}
+  #ui .primary:disabled {color:#4b5f71;background:#e2e7ec;opacity:1;border-color:#d5dfe9}
+  #ui button.ghost:disabled {opacity:.6;cursor:default}
+}

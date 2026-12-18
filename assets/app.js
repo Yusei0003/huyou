@@ -5,6 +5,23 @@
   var $ = function (id) { return document.getElementById(id); };
   var state = { roster: null, deps: null, result: null, selected: {} };
 
+  var reading = false;
+  var revision = 0;
+
+  function step(id, move) {
+    document.querySelectorAll('#flow button').forEach(function (b) {
+      b.disabled = $(b.dataset.target).classList.contains('hidden');
+      if (b.dataset.target === id) b.setAttribute('aria-current', 'step');
+      else b.removeAttribute('aria-current');
+    });
+    if (move) {
+      var title = $(id).querySelector('h2');
+      title.tabIndex = -1;
+      title.focus({preventScroll: true});
+      $(id).scrollIntoView({block: 'start'});
+    }
+  }
+
   /* ===== 取込 ===== */
 
   function readSheet(file, sheetName) {
@@ -37,7 +54,7 @@
     var missing = needed.filter(function (c) { return have.indexOf(Core.normalizeKey(c)) < 0; });
     if (missing.length) {
       throw new Error(label + 'に必要な列が見つかりません: ' + missing.join(' / ') +
-        '\n（見出し行の名称が変わった場合は assets/config.js の columns を修正してください）');
+        '\n先頭シートの1行目に見出しがあるか確認し、正しいファイルを選び直してください。');
     }
   }
 
@@ -46,7 +63,7 @@
   function renderStats(r) {
     var s = r.stats;
     var items = [
-      ['対象職員', s.staffWithTarget, '印刷する枚数', 'accent'],
+      ['対象職員', s.staffWithTarget, '選択前の人数', 'accent'],
       ['対象扶養親族', s.targetDeps, '', 'accent'],
       ['在職者', s.activeStaff, '名簿 ' + s.rosterRows + ' 行中', ''],
       ['身分により除外', s.excludedByStatus, '', ''],
@@ -102,7 +119,7 @@
     tb.innerHTML = visibleSheets().map(function (s) {
       var on = state.selected[s.no] !== false;
       return '<tr class="' + (on ? '' : 'off') + '" data-no="' + s.no + '">' +
-        '<td class="w1"><input type="checkbox" data-no="' + s.no + '"' + (on ? ' checked' : '') + '></td>' +
+        '<td class="w1"><input type="checkbox" aria-label="' + Render.esc(s.name).replace(/"/g, '&quot;') + ' を印刷" data-no="' + s.no + '"' + (on ? ' checked' : '') + '></td>' +
         '<td>' + Render.esc(s.shozokuName) + '</td>' +
         '<td>' + Render.esc(s.no) + '</td>' +
         '<td>' + Render.esc(s.name) + '</td>' +
@@ -121,10 +138,22 @@
   }
 
   function updateCount() {
-    $('selCount').textContent = '選択 ' + chosen().length + ' 件 / 全 ' + state.result.sheets.length + ' 件';
+    var total = chosen().length;
     // 見出しのチェックを、表示中の行の状態に合わせる（全部＝オン／一部＝「－」／なし＝オフ）
     var vis = visibleSheets();
     var on = vis.filter(function (s) { return state.selected[s.no] !== false; }).length;
+    var hidden = total - on;
+    var filtered = !!$('filterShozoku').value;
+    $('selCount').textContent = '印刷 ' + total + ' 枚 ／ 全 ' + state.result.sheets.length + ' 人';
+    $('scopeText').textContent = (filtered ? '表示中 ' + vis.length + ' 人のうち ' + on + ' 人を選択。' : '') +
+      (hidden ? 'ほかの所属の ' + hidden + ' 人も印刷されます。' :
+       !total ? '印刷したい職員にチェックを入れてください。' :
+       filtered ? 'ほかの所属は印刷されません。' : 'チェックした職員ごとに1枚ずつ印刷します。');
+    $('scopeText').parentNode.parentNode.classList.toggle('caution', hidden > 0);
+    $('onlyHere').classList.toggle('hidden', !filtered);
+    $('onlyHere').disabled = !vis.length || (!hidden && on === vis.length);
+    $('btnPreview').disabled = !total;
+    $('btnPreview').textContent = total ? total + ' 枚の印刷プレビューを作る' : '印刷プレビューを作る';
     $('chkAll').checked = vis.length > 0 && on === vis.length;
     $('chkAll').indeterminate = on > 0 && on < vis.length;
   }
@@ -132,48 +161,88 @@
   /* ===== イベント ===== */
 
   function ready() {
-    $('btnRun').disabled = !($('fRoster').files[0] && $('fDeps').files[0] && $('fy').value);
+    var roster = $('fRoster').files[0], deps = $('fDeps').files[0];
+    var message = !roster && !deps ? '名簿データと扶養データを選んでください。' :
+      !roster ? 'あと1つ、人事システムの名簿データを選んでください。' :
+      !deps ? 'あと1つ、給与システムの扶養データを選んでください。' :
+      !/\.xlsx?$/i.test(roster.name) || !/\.xlsx?$/i.test(deps.name) ?
+      'Excel ファイル（.xlsx または .xls）を選んでください。' : '';
+    $('june').textContent = $('fy').value + '年6月';
+    [['rosterMark',roster], ['depsMark',deps]].forEach(function (entry) {
+      var mark = $(entry[0]);
+      mark.textContent = entry[1] ? '選択済み' : '未選択';
+      mark.classList.toggle('picked', !!entry[1]);
+    });
+    $('btnRun').disabled = !!message || reading || !$('fy').value;
+    $('loadStatus').textContent = reading ? 'Excel を読み込んでいます…' :
+      (message || (state.result ? '抽出済みです。再抽出すると印刷対象の選択はリセットされます。' :
+      '2つ選択できました。ファイル名を確かめて抽出してください。'));
   }
 
   function fail(e) {
     $('secResult').classList.remove('hidden');
     $('stats').innerHTML = '';
-    $('msgs').innerHTML = '<div class="msg err"><h3>読み込みに失敗しました</h3><ul><li>' +
-      Render.esc(e.message || e).replace(/\n/g, '<br>') + '</li></ul></div>';
-    $('staleNote').classList.add('hidden');
-    $('secList').classList.add('hidden');
-    closePreview();   // 隠すだけだと、Ctrl+P で前回のプレビューが印刷されてしまう
+    $('outcome').textContent = 'ファイルを確認して、もう一度抽出してください。';
+    $('msgs').innerHTML = '<div class="msg err"><h3>読み込みに失敗しました</h3>' +
+      Render.esc(e.message || e).replace(/\n/g, '<br>') + '</div>';
+    $('toList').classList.add('hidden');
+    step('secResult', true);
+  }
+
+  function readInput(file, sheet, label) {
+    return readSheet(file, sheet).catch(function () {
+      throw new Error(label + '「' + file.name + '」を開けません。Excel で開けることを確認し、.xlsx で保存して選び直してください。');
+    });
   }
 
   function run() {
+    if (reading || $('btnRun').disabled) return;
     var fy = parseInt($('fy').value, 10);
     var C = Config.columns;
-    $('btnRun').disabled = true;
+    invalidateResult();
+    var token = revision;
+    reading = true;
+    $('staleNote').classList.add('hidden');
+    ready();
     Promise.all([
-      readSheet($('fRoster').files[0], Config.sheetNames.roster),
-      readSheet($('fDeps').files[0], Config.sheetNames.deps)
+      readInput($('fRoster').files[0], Config.sheetNames.roster, '名簿データ'),
+      readInput($('fDeps').files[0], Config.sheetNames.deps, '扶養データ')
     ]).then(function (res) {
+      if (revision !== token) return;
+      function has(index, column) {
+        return Object.keys(res[index].rows[0] || {}).some(function (k) {
+          return Core.normalizeKey(k) === Core.normalizeKey(column);
+        });
+      }
+      if (!has(0, C.rosterNo) && has(0, C.depNo) && has(1, C.rosterNo) && !has(1, C.depNo)) {
+        throw new Error('名簿と扶養のファイルが逆のようです。名簿には人事システム、扶養には給与システムの Excel を選んでください。');
+      }
       checkColumns(res[0].rows, [C.rosterNo, C.rosterName, C.zaishoku, C.shibun, C.shozokuName], '名簿データ');
       checkColumns(res[1].rows, [C.depNo, C.depYear, C.depName, C.birthday, C.teate, C.kingaku], '扶養データ');
       state.roster = res[0].rows;
       state.deps = res[1].rows;
       state.result = Core.extract({ roster: state.roster, deps: state.deps, fy: fy, config: Config });
-      state.selected = {};
-
-      renderStats(state.result);
-      renderMsgs(state.result);
-      $('staleNote').classList.add('hidden');
+      var r = state.result;
+      var count = r.sheets.length;
+      $('filterShozoku').value = '';
+      renderStats(r);
+      renderMsgs(r);
       $('secResult').classList.remove('hidden');
-      closePreview();
-
-      if (state.result.sheets.length) {
+      $('toList').classList.toggle('hidden', !count);
+      $('outcome').textContent = Core.fiscalYearLabel(fy) + '　印刷対象は ' + count + ' 人です。' +
+        (!count ? '対象年度と給与システムの出力月（' + fy + '年6月）、下のメッセージを確認してください。' :
+         r.errors.length || r.warnings.length || r.infos.length ? '下のメッセージを確認してから、印刷対象を選んでください。' :
+         '人数を確認して「印刷する職員を選ぶ」へ進んでください。');
+      if (count) {
         renderList();
         $('secList').classList.remove('hidden');
-        $('secList').scrollIntoView({ behavior: 'smooth', block: 'start' });
-      } else {
-        $('secList').classList.add('hidden');
       }
-    }).catch(fail).then(function () { ready(); });
+      step('secResult', true);
+    }).catch(function (e) {
+      if (revision === token) fail(e);
+    }).finally(function () {
+      if (revision === token) { reading = false; ready(); }
+    });
   }
 
   function preview() {
@@ -181,15 +250,45 @@
     if (!list.length) { alert('印刷対象が選択されていません。'); return; }
     renderPreview(list);
     $('secPrint').classList.remove('hidden');
-    $('secPrint').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    step('secPrint', true);
   }
 
+  // 同じ抽出結果内でのチェック変更は、変更された帳票だけを追加・削除する。
+  // 取込や年度の変更時には closePreview で対応表も破棄する。
+  var previewItems = [];
   function renderPreview(list) {
-    $('sheets').innerHTML = Render.sheets(list, state.result.fiscal);
-    $('printCount').textContent = list.length + ' 枚';
+    var root = $('sheets');
+    var fiscal = state.result.fiscal;
+    if (!previewItems.length || previewItems.length !== root.childElementCount) {
+      root.innerHTML = Render.sheets(list, fiscal);
+    } else {
+      var keep = new Set(list);
+      var existing = new Map();
+      Array.from(root.children).forEach(function (node, i) {
+        var item = previewItems[i];
+        if (keep.has(item)) existing.set(item, node);
+        else node.remove();
+      });
+      var next = root.firstElementChild;
+      list.forEach(function (item) {
+        var node = existing.get(item);
+        if (node === next) next = next.nextElementSibling;
+        else if (node) root.insertBefore(node, next);
+        else if (next) next.insertAdjacentHTML('beforebegin', Render.sheet(item, fiscal));
+        else root.insertAdjacentHTML('beforeend', Render.sheet(item, fiscal));
+      });
+    }
+    previewItems = list;
+    $('printCount').textContent = 'A4 縦　' + list.length + ' 枚';
+    var units = Array.from(new Set(list.map(function (s) { return s.shozokuName || '所属未設定'; })));
+    $('printScope').textContent = Core.fiscalYearLabel(state.result.fiscal.fy) + '　' +
+      (units.length <= 3 ? units.join('・') : units.length + ' 所属') + '　合計 ' + list.length + ' 枚。' +
+      ($('filterShozoku').value && list.some(function (s) { return s.shozokuName !== $('filterShozoku').value; }) ?
+        '絞り込みで非表示の職員も含みます。' : '');
   }
 
   function closePreview() {
+    previewItems = [];
     $('sheets').innerHTML = '';
     $('secPrint').classList.add('hidden');
   }
@@ -204,7 +303,8 @@
   function refreshPreview() {
     if (!previewOpen()) return;
     var list = chosen();
-    if (list.length) renderPreview(list); else closePreview();
+    if (list.length) renderPreview(list);
+    else { closePreview(); step('secList', false); }
   }
 
   /**
@@ -213,13 +313,18 @@
    * 調査書の見出しには年度が入らないため、紙を見ても気づけない）。
    */
   function invalidateResult() {
-    if (!state.result) return;
-    state.result = null;
+    revision++;
+    reading = false;
+    var hadResult = !!state.result;
+    state.result = state.roster = state.deps = null;
     state.selected = {};
     closePreview();
     $('secResult').classList.add('hidden');
     $('secList').classList.add('hidden');
-    $('staleNote').classList.remove('hidden');
+    $('staleNote').classList.toggle('hidden', !hadResult);
+    $('list').tBodies[0].textContent = '';
+    $('msgs').textContent = '';
+    step('secLoad', false);
   }
 
   /** 一覧に表示中（所属フィルタ・並び順を反映）の対象扶養親族をCSVで書き出す。印刷用チェックとは独立。 */
@@ -275,7 +380,20 @@
     $('fRoster').addEventListener('change', function () { invalidateResult(); ready(); });
     $('fDeps').addEventListener('change', function () { invalidateResult(); ready(); });
     $('btnRun').addEventListener('click', run);
-    $('filterShozoku').addEventListener('change', drawRows);
+    $('filterShozoku').addEventListener('change', function () { drawRows(); refreshPreview(); });
+    $('onlyHere').addEventListener('click', function () {
+      var unit = $('filterShozoku').value;
+      if (!unit || !visibleSheets().length) return;
+      state.result.sheets.forEach(function (s) { state.selected[s.no] = s.shozokuName === unit; });
+      drawRows();
+      refreshPreview();
+    });
+    $('toList').onclick = function () { step('secList', true); };
+    $('toLoad').onclick = function () { step('secLoad', true); };
+    document.querySelectorAll('#flow button').forEach(function (b) {
+      b.onclick = function () { step(b.dataset.target, true); };
+    });
+    step('secLoad', false);
 
     // 既定の並び順を設定から反映（未設定・未知の値なら所属順のまま）
     if (Config.defaultSortOrder === 'number') $('sortOrder').value = 'number';
@@ -284,7 +402,7 @@
 
     $('list').addEventListener('change', function (e) {
       var cb = e.target;
-      if (cb.tagName !== 'INPUT') return;
+      if (cb.tagName !== 'INPUT' || !cb.hasAttribute('data-no')) return;
       state.selected[cb.dataset.no] = cb.checked;
       cb.closest('tr').classList.toggle('off', !cb.checked);
       updateCount();
@@ -303,7 +421,7 @@
     $('btnPrint').addEventListener('click', function () { window.print(); });
     $('btnBack').addEventListener('click', function () {
       closePreview();
-      $('secList').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      step('secList', true);
     });
     ready();
   });
